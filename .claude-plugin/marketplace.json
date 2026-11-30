@@ -1,0 +1,14 @@
+{
+  "name": "nestjs-prisma-skill",
+  "description": "NestJS + Prisma conventions for Claude Code: security-first, one consistent API contract.",
+  "owner": {
+    "name": "Andrea Tombolato"
+  },
+  "plugins": [
+    {
+      "name": "nestjs-prisma",
+      "source": "./",
+      "description": "Conventions for production NestJS + Prisma APIs: auth, validation, pagination, envelopes, errors and Prisma usage."
+    }
+  ]
+}

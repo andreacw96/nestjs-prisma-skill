@@ -1,0 +1,19 @@
+{
+  "name": "nestjs-prisma",
+  "version": "0.1.0",
+  "description": "Conventions for production NestJS + Prisma APIs: security-first defaults and one consistent HTTP contract for pagination, envelopes and errors.",
+  "author": {
+    "name": "Andrea Tombolato"
+  },
+  "repository": "https://github.com/andreacw96/nestjs-prisma-skill",
+  "license": "MIT",
+  "keywords": [
+    "nestjs",
+    "prisma",
+    "api",
+    "security",
+    "backend",
+    "typescript"
+  ],
+  "icon": ".claude-plugin/icon.png"
+}
