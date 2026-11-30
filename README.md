@@ -17,7 +17,13 @@ In Claude Code:
 /plugin install nestjs-prisma@nestjs-prisma-skill
 ```
 
-To install it without the plugin system, copy the skill folder by hand:
+With the [skills CLI](https://github.com/vercel-labs/skills), which also works with other agents (Cursor, Codex, and more):
+
+```bash
+npx skills add andreacw96/nestjs-prisma-skill
+```
+
+To install it without any tool, copy the skill folder by hand:
 
 ```bash
 git clone https://github.com/andreacw96/nestjs-prisma-skill /tmp/nestjs-prisma-skill && mkdir -p ~/.claude/skills && cp -r /tmp/nestjs-prisma-skill/skills/nestjs-prisma ~/.claude/skills/
@@ -37,7 +43,7 @@ It stays out of the way on non-NestJS backends and on projects that use TypeORM,
 
 | Reference | Covers |
 |-----------|--------|
-| `security.md` | Global guard with `@Public()`, ownership (IDOR) rules, throttling, refresh token cookie, upload type checks, webhook HMAC, audit logging |
+| `security.md` | Global guard with `@Public()`, roles guard, ownership (IDOR) rules, request state in singletons, safe caching, throttling, token verification and refresh cookie, upload type checks, webhook HMAC, audit logging |
 | `api-contract.md` | Pagination, `{ data }` envelope, error format with stable codes, Prisma error mapping, Swagger, request ids, health checks |
 | `api-snippets.md` | Self-contained code for the contract: pagination helpers, interceptor, Swagger decorators, exception filter, health controller |
 | `prisma.md` | Prisma 7 setup, schema conventions, query rules, transactions, migrations |

@@ -108,7 +108,7 @@ try {
 
 ## Migrations
 
-- After every `schema.prisma` change: `prisma migrate dev --name <change>` locally, then `prisma generate` if your workflow does not run it.
+- After every `schema.prisma` change: `prisma migrate dev --name <change>` locally, then `prisma generate`. In Prisma 7, `migrate dev` no longer runs `generate` or the seed; run `prisma db seed` yourself when you need it.
 - Production: `prisma migrate deploy` runs before the new version receives traffic. Never `prisma db push` against production.
 - If the production image prunes dev dependencies, the Prisma CLI is gone. Run migrations from a separate step or image.
 - Destructive changes (drop or rename a column) go in two releases: stop using the column, then drop it.

@@ -1,6 +1,6 @@
 ---
 name: nestjs-prisma
-description: Conventions for building and reviewing production NestJS + Prisma HTTP APIs with security-first defaults and one consistent API contract (pagination, { data } envelope, stable error codes). Use when adding or changing a NestJS endpoint, controller, module, service, DTO, guard, interceptor, exception filter, env var or config, or a Prisma query or schema change, and when reviewing NestJS code. Do not use for non-NestJS backends (Express-only, Fastify-only, Next.js API routes), for projects that use TypeORM, Drizzle, MikroORM or Sequelize instead of Prisma, or for frontend work.
+description: Conventions for building and reviewing production NestJS + Prisma HTTP APIs with security-first defaults and one consistent API contract (pagination, { data } envelope, stable error codes). Use when adding or changing a NestJS (Nest.js) endpoint, controller, module (@Module), service or provider (@Injectable), DTO, pipe, guard, interceptor, decorator, exception filter, cron or scheduled job, event listener, env var or config, or a Prisma query or schema change, and when reviewing NestJS code. Do not use for non-NestJS backends (Express-only, Fastify-only, Next.js API routes), for projects that use TypeORM, Drizzle, MikroORM or Sequelize instead of Prisma, or for frontend work.
 ---
 
 # NestJS + Prisma
@@ -10,6 +10,7 @@ Conventions for a NestJS API backed by Prisma. These are this skill's choices, n
 ## Assumptions
 
 - NestJS 11 on Express 5, Prisma 7 with a driver adapter, PostgreSQL.
+- Prisma 8 is not covered. It replaces the generated client, the schema workflow and the CLI, and `npm install prisma` now installs an 8 release candidate, so pin `prisma@7` and `@prisma/client@7`.
 - class-validator + class-transformer for DTOs, `@nestjs/config` for config, `@nestjs/swagger` for docs, `@nestjs/throttler` for rate limiting.
 - Any package manager. Use the one the lockfile says.
 - A global auth guard already exists (JWT, session, API key). This skill does not pick an auth provider.
@@ -28,7 +29,8 @@ Check `package.json` first. If a major version differs, say so before applying v
 8. **Config through `ConfigService`.** Every env var is declared in a validated schema; the app refuses to start on invalid config. No `process.env` in `src/` outside `main.ts` bootstrap.
 9. **Controllers are thin.** Routing, decorators, DTOs, then one service call. Logic and Prisma calls live in services.
 10. **Log with `Logger`, never `console`.** Never log passwords, tokens, `Authorization`/`Cookie` headers or full request bodies.
-11. **Side effects that are not the request's job do not block it.** Webhooks, emails, analytics: fire-and-forget with a `.catch()` that logs, or an outbox.
+11. **Side effects that are not the request's job do not block it.** Webhooks, emails, analytics: fire-and-forget with a `.catch()` that logs, or an outbox. Background handlers (`@Cron`, `@OnEvent`, queue processors) catch and log their own errors; do not add a process-wide `unhandledRejection` handler that only logs.
+12. **Providers are singletons.** Never store per-request data (user, tenant, request id) on `this` in a service, guard or interceptor. Pass it as an argument, or read it from `nestjs-cls` (AsyncLocalStorage). Avoid `Scope.REQUEST`: it makes every provider that depends on it request-scoped too. See `references/security.md`.
 
 ## Procedures
 
@@ -42,14 +44,16 @@ Check `package.json` first. If a major version differs, say so before applying v
 6. Sensitive actions (account delete, password or 2FA change, role change, data export) write an audit entry.
 7. Add or update the test for the service method.
 
-Express 5 route syntax: a bare `*` no longer works. Use a named wildcard (`*splat`, or `{*splat}` to also match the empty path) and `{/:param}` instead of `:param?`.
+Express 5 route syntax: wildcards need a name. Nest 11 rewrites a bare `*` with a warning, but write `*splat` (or `{*splat}` to also match the empty path) yourself. `:param?` is not rewritten and fails: use `{/:param}`.
 
 ### Add a module
 
 1. Create `src/modules/<name>/` with `<name>.module.ts`, `<name>.controller.ts`, `<name>.service.ts`, `dto/`. Split into `controllers/` and `services/` folders only past three of each.
-2. Export only the providers other modules use.
-3. Do not import `PrismaModule` if it is `@Global()` and already in `AppModule`.
-4. Register the module in `AppModule` imports.
+2. Export only the providers other modules use. To use a provider from another module, import the module that exports it. Never list the same provider in two modules' `providers`: that creates two instances.
+3. No circular module imports. Extract the shared part into its own module or decouple with an event. `forwardRef()` is a last resort and gets a comment saying why.
+4. Import providers from their own file, not through a barrel `index.ts`. Barrel re-exports often create import cycles that show up as "Nest can't resolve dependencies" errors.
+5. Do not import `PrismaModule` if it is `@Global()` and already in `AppModule`.
+6. Register the module in `AppModule` imports.
 
 ### Add an env var
 
@@ -69,21 +73,25 @@ Full contract is in `references/api-contract.md`; a self-contained `PageParams`/
 
 ## Review checklist
 
-- [ ] Every new route is either behind the global guard or has an intentional `@Public()`.
-- [ ] Private resources check ownership; cross-tenant access returns 404, not 403.
-- [ ] No user id, tenant id or role read from body, query or headers.
-- [ ] Every DTO field has validator decorators and `@ApiProperty`; numeric and boolean query params are transformed.
-- [ ] Prisma queries returning user-facing entities use `select`; no password hashes or internal ids leak.
-- [ ] Lists are paginated, or are naturally bounded (under ~100 items) and say so.
-- [ ] No hand-built `{ data }` or error bodies in controllers or services.
-- [ ] Domain errors throw a Nest exception with a stable `code`.
-- [ ] Mutations on missing records 404 instead of surfacing a raw Prisma error.
-- [ ] Auth and expensive endpoints have a stricter throttle.
-- [ ] No `process.env` in services; new env vars are in the validation schema.
-- [ ] No `console.*`, no secrets or full bodies in logs.
-- [ ] Uploads are checked by magic bytes, not by `Content-Type`.
-- [ ] Incoming webhooks verify an HMAC over the raw body with a constant-time compare.
-- [ ] Outgoing calls have a timeout.
+Report findings in severity order: `[critical]`, then `[high]`, then `[medium]`.
+
+- [ ] `[critical]` Every new route is either behind the global guard or has an intentional `@Public()`.
+- [ ] `[critical]` Private resources check ownership; cross-tenant access returns 404, not 403.
+- [ ] `[critical]` No user id, tenant id or role read from body, query or headers.
+- [ ] `[critical]` No per-request data stored on `this` in a provider; request context comes from arguments or `nestjs-cls`.
+- [ ] `[critical]` No `CacheInterceptor` on authenticated or tenant-scoped routes; private cache keys include tenant and user id.
+- [ ] `[critical]` Incoming webhooks verify an HMAC over the raw body with a constant-time compare.
+- [ ] `[high]` Every DTO field has validator decorators and `@ApiProperty`; numeric and boolean query params are transformed.
+- [ ] `[high]` Prisma queries returning user-facing entities use `select`; no password hashes or internal ids leak.
+- [ ] `[high]` Auth and expensive endpoints have a stricter throttle.
+- [ ] `[high]` No `console.*`, no secrets or full bodies in logs.
+- [ ] `[high]` Uploads are checked by magic bytes, not by `Content-Type`.
+- [ ] `[medium]` Lists are paginated, or are naturally bounded (under ~100 items) and say so.
+- [ ] `[medium]` No hand-built `{ data }` or error bodies in controllers or services.
+- [ ] `[medium]` Domain errors throw a Nest exception with a stable `code`.
+- [ ] `[medium]` Mutations on missing records 404 instead of surfacing a raw Prisma error.
+- [ ] `[medium]` No `process.env` in services; new env vars are in the validation schema.
+- [ ] `[medium]` Outgoing calls have a timeout.
 
 ## References
 
@@ -91,7 +99,7 @@ Load a reference only when the task touches its area.
 
 | File | Load when |
 |---|---|
-| `references/security.md` | Auth, ownership checks, throttling, cookies, uploads, webhooks, audit logging, or any security review |
+| `references/security.md` | Auth, roles, ownership checks, request context, caching, throttling, tokens and cookies, uploads, webhooks, audit logging, or any security review |
 | `references/api-contract.md` | Pagination, response envelope, error format and codes, Swagger setup, request ids, health checks, bootstrap in `main.ts` |
 | `references/api-snippets.md` | Implementing the contract in a project that lacks these pieces (`PageParams`/`paginate()`, envelope interceptor, Swagger envelope decorators, exception filter, pino request id, health controller) |
 | `references/prisma.md` | Schema changes, migrations, `PrismaService`, transactions, query shape, Prisma 7 setup |

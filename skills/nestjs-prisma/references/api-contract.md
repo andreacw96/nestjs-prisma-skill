@@ -121,7 +121,7 @@ Default codes:
 | 409 | `CONFLICT` |
 | 413 | `PAYLOAD_TOO_LARGE` |
 | 422 | `UNPROCESSABLE` |
-| 429 | `RATE_LIMITED`, with a `Retry-After` header |
+| 429 | `RATE_LIMITED`. `ThrottlerGuard` sets `Retry-After` (`Retry-After-<name>` for a named throttler) before it throws |
 | 500 | `INTERNAL_ERROR` |
 | 502 | `UPSTREAM` |
 | 503 | `UNAVAILABLE` |
@@ -179,7 +179,7 @@ In `main.ts`: `NestFactory.create(AppModule, { bufferLogs: true })` then `app.us
 | `GET /health/live` | Nothing | The process answers |
 | `GET /health/ready` | Database ping and other local critical dependencies (disk, for example) | The instance can serve traffic |
 
-The status code is the contract: 200 ready, 503 not ready. Readiness never checks other services you call. If one of them is down, your instance stays ready and the affected requests fail; otherwise one outage cascades into restarts of healthy services.
+The status code is the contract: 200 ready, 503 not ready. Readiness also answers 503 once shutdown starts: with `app.enableShutdownHooks()`, set a flag in `beforeApplicationShutdown()`. Do not add your own `SIGTERM` handlers; they race `app.close()`. Readiness never checks other services you call. If one of them is down, your instance stays ready and the affected requests fail; otherwise one outage cascades into restarts of healthy services.
 
 A health controller (`@Public() @SkipThrottle() @NoTransform()`, `ready` pings the DB via `SELECT 1` and throws `ServiceUnavailableException` on failure) is in `api-snippets.md` (Health controller).
 
@@ -243,4 +243,5 @@ Claim the key before running the handler, delete the claim if the handler fails,
 
 - **Additive (any release):** new field, endpoint, `code`, header, or a new enum value in a response.
 - **Breaking (major):** renaming or removing a field or endpoint, changing a type, making an input field required, changing what a `code` means, adding an enum value to an input that clients already validate.
+- **Unavoidable breaking change:** version with `app.enableVersioning({ type: VersioningType.URI })` and `@Version('2')`, not hand-written `v1/` prefixes in controller paths.
 - **Deprecation:** `@ApiOperation({ deprecated: true })` or `@ApiProperty({ deprecated: true })`, a `Deprecation` response header, and a changelog entry. Remove in the next major.

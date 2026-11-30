@@ -14,6 +14,16 @@ app.useGlobalPipes(
 
 Leave `enableImplicitConversion` off. It converts by TypeScript type and has surprising results (`"false"` becomes `true` for a boolean). Convert explicitly per field instead.
 
+```ts
+// Wrong: ?archived=false arrives as true
+new ValidationPipe({ transform: true, transformOptions: { enableImplicitConversion: true } });
+
+// Right: convert per field
+@Transform(({ value }) => (value === 'true' ? true : value === 'false' ? false : value))
+@IsBoolean()
+archived?: boolean;
+```
+
 Do not repeat in services what the DTO already validates.
 
 ## DTO rules
@@ -25,6 +35,7 @@ Do not repeat in services what the DTO already validates.
 - Every array has `@IsArray()` and `@ArrayMaxSize()`. Validate items with `{ each: true }`.
 - Nested objects: `@ValidateNested()` plus `@Type(() => ChildDto)`. Without `@Type`, nested fields are not validated.
 - IDs: `@IsUUID()` in bodies, `ParseUUIDPipe` on route params.
+- Route params use a built-in pipe (`ParseIntPipe`, `ParseUUIDPipe`, `ParseEnumPipe`, `ParseBoolPipe`, `ParseArrayPipe`) rather than a custom one. Query params still go through a DTO (see below).
 - Dates: `@IsISO8601({ strict: true })`.
 - Enums: `@IsEnum(MyEnum)` or `@IsIn([...])`.
 - Update DTOs: `PartialType(CreatePostDto)` imported from `@nestjs/swagger`, so the Swagger metadata carries over. Use `PickType` / `OmitType` from the same package to reshape.

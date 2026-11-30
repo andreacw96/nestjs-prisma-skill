@@ -29,6 +29,46 @@ export const CurrentUser = createParamDecorator(
 
 Handlers take `@CurrentUser() user: AuthUser` and never read `req.user` directly. Type `AuthUser` to match what your guard puts there.
 
+## Roles guard
+
+```ts
+// decorators/roles.decorator.ts
+export const Roles = Reflector.createDecorator<string[]>();
+
+// guards/roles.guard.ts
+@Injectable()
+export class RolesGuard implements CanActivate {
+  constructor(private readonly reflector: Reflector) {}
+
+  canActivate(ctx: ExecutionContext): boolean {
+    const required = this.reflector.getAllAndOverride(Roles, [ctx.getHandler(), ctx.getClass()]);
+    if (!required?.length) return true;
+    const user = ctx.switchToHttp().getRequest().user as AuthUser | undefined;
+    return !!user && required.some((role) => user.roles.includes(role));
+  }
+}
+```
+
+Use it as `@Roles(['admin'])`. It must run after the auth guard: register it as a later `APP_GUARD`, or with `@UseGuards(RolesGuard)` on the controller, since global guards run before controller guards. A missing user is denied, never treated as "no roles required".
+
+## Request state in singletons
+
+Providers are singletons: one instance serves every concurrent request. Anything stored on `this` during a request leaks into other requests.
+
+```ts
+// Wrong: two concurrent requests overwrite each other's user
+private user: AuthUser;
+setUser(user: AuthUser) { this.user = user; }
+list() { return this.prisma.order.findMany({ where: { tenantId: this.user.tenantId } }); }
+
+// Right: the request's data travels as an argument
+list(user: AuthUser) { return this.prisma.order.findMany({ where: { tenantId: user.tenantId } }); }
+```
+
+When context must reach deep code (audit writer, logger, a Prisma extension) without threading arguments, use `nestjs-cls`, which is built on `AsyncLocalStorage`. Register `ClsModule.forRoot({ global: true, middleware: { mount: true } })`, call `this.cls.set('user', user)` in the auth guard after verifying the credential, and read it with `this.cls.get('user')`. The middleware runs before guards, so the user is not there yet in its `setup`.
+
+Avoid `Scope.REQUEST`. Nest then creates that provider, and every provider that depends on it directly or indirectly, once per request.
+
 ## Ownership checks (IDOR)
 
 Apply ownership checks to private resources and destructive actions. Public reads need none.
@@ -55,7 +95,18 @@ async findDraft(id: string, user: AuthUser) {
 }
 ```
 
-Scoping by `tenantId` in the `where` clause is what makes the cross-tenant case a 404. In multi-tenant apps every query includes it, and the value always comes from the credential.
+Scoping by `tenantId` in the `where` clause is what makes the cross-tenant case a 404.
+
+```ts
+// Wrong: the 403 tells the caller this id exists in another tenant
+const post = await this.prisma.post.findUnique({ where: { id } });
+if (post && post.tenantId !== user.tenantId) throw new ForbiddenException();
+
+// Right: another tenant's row is simply not found
+const post = await this.prisma.post.findFirst({ where: { id, tenantId: user.tenantId } });
+if (!post) throw new NotFoundException();
+```
+ In multi-tenant apps every query includes it, and the value always comes from the credential.
 
 If you prefer not to reveal that a private record exists to other users in the same tenant, return 404 there too. Pick one behaviour per project.
 
@@ -123,7 +174,12 @@ async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
 - `secure` defaults to on and is relaxed only in development.
 - `path` limits where the browser sends the cookie.
 - Reading `req.cookies` needs `cookie-parser` registered in `main.ts`.
-- Rotate the refresh token on every use and store only a hash of it.
+- Rotate the refresh token on every use and store only its SHA-256 hash. A random token has no need for bcrypt or argon2; a fast hash can be indexed and looked up directly.
+
+## Verifying access tokens
+
+- Pin the algorithm, issuer and audience on verify, e.g. `jwt.verifyAsync(token, { algorithms: ['RS256'], issuer, audience })`. Never accept whatever algorithm the token header names.
+- Reject tokens issued before the user's password change or revocation timestamp: `payload.iat * 1000 < user.tokensValidAfter.getTime()` (`iat` is in seconds). Without this, a stolen access token keeps working until it expires.
 
 ## File uploads
 
@@ -140,7 +196,7 @@ if (!type || !ALLOWED.has(type.mime)) {
 }
 ```
 
-- `file-type` is ESM-only. A CommonJS Nest build can load it on a Node version with `require(esm)` support, or with TypeScript `module: "nodenext"` so `await import('file-type')` stays a real dynamic import.
+- `file-type` is ESM-only and needs Node 22. In a CommonJS Nest build, set TypeScript `module` and `moduleResolution` to `"nodenext"` (the package has only an `exports` map). The import above then compiles to `require()`, which loads ESM on Node 22.12+ and needs TypeScript 5.8+. On older TypeScript, use `await import('file-type')`, which `nodenext` keeps as a real dynamic import.
 - Set a size limit in the upload interceptor (`FileInterceptor('file', { limits: { fileSize } })`) and keep the global body limit small.
 - SVG is text and has no magic bytes. Reject it, or sanitize it before storing.
 - Store uploads under generated names, never the client's filename.
@@ -175,6 +231,26 @@ receive(@Req() req: RawBodyRequest<Request>, @Headers('x-signature') sig?: strin
 - Answer 2xx quickly and do slow work asynchronously.
 
 For outgoing webhooks, the [Standard Webhooks](https://www.standardwebhooks.com/) format is a good default. If users supply the target URL, require `https`, do not follow redirects, set a timeout, and block private and loopback addresses at connect time (SSRF).
+
+## Caching
+
+`CacheInterceptor` keys on the request URL by default, so every caller of the same URL gets the same cached response. Never put it on authenticated or tenant-scoped routes.
+
+```ts
+// Wrong: user B gets user A's orders; and a static key returns one entry for every :id
+@UseInterceptors(CacheInterceptor) @Get('me/orders')
+@UseInterceptors(CacheInterceptor) @CacheKey('post') @Get(':id')
+
+// Right: cache in the service, with the tenant and user in the key
+const key = `orders:${user.tenantId}:${user.id}:${page}`;
+const cached = await this.cache.get<OrderPage>(key);
+if (cached) return cached;
+const fresh = await this.loadOrders(user, page);
+await this.cache.set(key, fresh, 60_000); // ttl in ms
+return fresh;
+```
+
+`this.cache` is `@Inject(CACHE_MANAGER) cache: Cache` (`Cache` from `cache-manager`). Delete affected keys on writes, or keep the TTL short.
 
 ## Audit log for sensitive actions
 

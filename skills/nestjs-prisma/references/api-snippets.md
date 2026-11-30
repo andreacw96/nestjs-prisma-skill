@@ -6,6 +6,7 @@ Self-contained implementations of the rules in `api-contract.md`. Load this when
 
 Lives in `common/pagination.ts`. Implements the pagination contract in `api-contract.md` (`page`/`limit`, `meta` shape). Extend `PageParams`; do not use `IntersectionType` or spread the query object, since `skip` is a getter on the prototype.
 
+```ts
 // common/pagination.ts
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
@@ -46,6 +47,7 @@ export function paginate<T>(data: T[], total: number, { page, limit }: PageParam
 
 Lives in `common/transform.interceptor.ts`, registered with `{ provide: APP_INTERCEPTOR, useClass: TransformInterceptor }`. Implements the response envelope and `@NoTransform()` exemptions in `api-contract.md`.
 
+```ts
 // common/transform.interceptor.ts
 export const NO_TRANSFORM = 'noTransform';
 export const NoTransform = () => SetMetadata(NO_TRANSFORM, true);
@@ -74,6 +76,7 @@ export class TransformInterceptor implements NestInterceptor {
 
 Live in `common/api-envelope.ts`. Implement "Swagger must document the envelope" in `api-contract.md`.
 
+```ts
 // common/api-envelope.ts
 import { applyDecorators, Type } from '@nestjs/common';
 import { ApiCreatedResponse, ApiExtraModels, ApiOkResponse, getSchemaPath } from '@nestjs/swagger';
@@ -114,6 +117,7 @@ export const ApiPaginatedResponse = (model: Type<unknown>) =>
 
 Lives in `common/all-exceptions.filter.ts`, registered as `APP_FILTER`. Implements the error format, default codes and Prisma error mapping in `api-contract.md`.
 
+```ts
 // common/all-exceptions.filter.ts
 const PRISMA: Record<string, [number, string]> = {
   P2002: [409, 'CONFLICT'],
@@ -172,6 +176,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
 Configured in `AppModule`. Implements the four request-id rules in `api-contract.md`.
 
+```ts
 LoggerModule.forRootAsync({
   inject: [ConfigService],
   useFactory: (config: ConfigService) => ({
@@ -205,6 +210,7 @@ LoggerModule.forRootAsync({
 
 Lives in `health/health.controller.ts`. Implements the `/health/live` and `/health/ready` rules in `api-contract.md`.
 
+```ts
 @Public()
 @SkipThrottle()
 @NoTransform()

@@ -27,4 +27,6 @@ Mock `PrismaService` only in unit tests of logic that does not depend on what th
 
 - Build the e2e app with the same global pipes, interceptors and filters as `main.ts`. Put that setup in one function both call, or the tests check a different app.
 - Never point tests at a shared or production database.
+- Never call real third-party APIs (mail, payments, identity providers) from tests. Replace the client with `Test.createTestingModule({ imports: [AppModule] }).overrideProvider(MailService).useValue(fakeMail)`.
+- Test expiry logic (tokens, idempotency keys, cache TTLs) with the runner's fake timers, not real waits.
 - Do not test framework behaviour (that `@IsInt()` rejects a string). Test your configuration of it.
