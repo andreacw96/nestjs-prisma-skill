@@ -17,6 +17,8 @@ Conventions for a NestJS API backed by Prisma. These are this skill's choices, n
 
 Check `package.json` first. If a major version differs, say so before applying version-specific advice.
 
+This skill changes source code, schema files and `.env.example`. It never changes a deployed environment: no migrations, config or env changes against shared, staging or production systems. When a change needs one, tell the user what to run.
+
 ## Golden rules
 
 1. **Closed by default.** Every route goes through the global auth guard. Opt out per route with `@Public()`; never remove or bypass the guard.

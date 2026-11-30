@@ -108,7 +108,8 @@ try {
 
 ## Migrations
 
-- After every `schema.prisma` change: `prisma migrate dev --name <change>` locally, then `prisma generate`. In Prisma 7, `migrate dev` no longer runs `generate` or the seed; run `prisma db seed` yourself when you need it.
-- Production: `prisma migrate deploy` runs before the new version receives traffic. Never `prisma db push` against production.
-- If the production image prunes dev dependencies, the Prisma CLI is gone. Run migrations from a separate step or image.
+- After every `schema.prisma` change: `prisma migrate dev --name <change>` against the local development database, then `prisma generate`. In Prisma 7, `migrate dev` no longer runs `generate` or the seed; run `prisma db seed` when you need it.
+- As the agent, run Prisma commands only against a local development database. Do not run `migrate deploy`, `migrate reset`, `db push` or `db execute` against a shared, staging or production database: write the migration, then tell the user which command their deploy pipeline should run.
+- What the deploy pipeline should do: apply `prisma migrate deploy` before the new version receives traffic, and never use `db push` on a deployed database.
+- If the production image prunes dev dependencies, the Prisma CLI is gone. The pipeline then applies migrations from a separate step or image.
 - Destructive changes (drop or rename a column) go in two releases: stop using the column, then drop it.
